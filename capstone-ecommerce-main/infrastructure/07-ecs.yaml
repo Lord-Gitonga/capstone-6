@@ -1,0 +1,159 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Capstone - ECS Cluster, Task Definitions and Services
+
+Parameters:
+
+  DBPassword:
+    Type: String
+    NoEcho: true
+    Description: RDS MySQL root password
+    MinLength: 8
+
+Resources:
+
+  # ECS Cluster
+  ECSCluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: capstone-cluster
+      Tags:
+        - Key: Name
+          Value: capstone-cluster
+
+  # IAM Role for ECS Task Execution
+  ECSTaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: capstone-ecs-execution-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Tags:
+        - Key: Name
+          Value: capstone-ecs-execution-role
+
+  # IAM Role for ECS Task (app permissions)
+  ECSTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: capstone-ecs-task-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: capstone-ecs-task-policy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sqs:SendMessage
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                Resource: !ImportValue capstone-OrdersQueueArn
+      Tags:
+        - Key: Name
+          Value: capstone-ecs-task-role
+
+  # CloudWatch Log Group for Backend
+  BackendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /ecs/capstone-backend
+      RetentionInDays: 7
+
+  # CloudWatch Log Group for Frontend
+  FrontendLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /ecs/capstone-frontend
+      RetentionInDays: 7
+
+  # Backend Task Definition
+  BackendTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: capstone-backend
+      Cpu: '256'
+      Memory: '512'
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn: !GetAtt ECSTaskExecutionRole.Arn
+      TaskRoleArn: !GetAtt ECSTaskRole.Arn
+      ContainerDefinitions:
+        - Name: backend
+          Image: !ImportValue capstone-BackendRepositoryUri
+          PortMappings:
+            - ContainerPort: 5000
+          Environment:
+            - Name: DB_HOST
+              Value: !ImportValue capstone-RDSEndpoint
+            - Name: DB_NAME
+              Value: !ImportValue capstone-DBName
+            - Name: DB_USER
+              Value: !ImportValue capstone-DBUsername
+            - Name: DB_PASSWORD
+              Value: !Ref DBPassword
+            - Name: REDIS_HOST
+              Value: !ImportValue capstone-RedisEndpoint
+            - Name: SQS_QUEUE_URL
+              Value: !ImportValue capstone-OrdersQueueUrl
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: /ecs/capstone-backend
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ecs
+
+  # Frontend Task Definition
+  FrontendTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: capstone-frontend
+      Cpu: '256'
+      Memory: '512'
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn: !GetAtt ECSTaskExecutionRole.Arn
+      ContainerDefinitions:
+        - Name: frontend
+          Image: !ImportValue capstone-FrontendRepositoryUri
+          PortMappings:
+            - ContainerPort: 5000
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: /ecs/capstone-frontend
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ecs
+
+# Outputs
+Outputs:
+
+  ECSClusterName:
+    Value: !Ref ECSCluster
+    Export:
+      Name: capstone-ECSClusterName
+
+  BackendTaskDefinitionArn:
+    Value: !Ref BackendTaskDefinition
+    Export:
+      Name: capstone-BackendTaskDefinitionArn
+
+  FrontendTaskDefinitionArn:
+    Value: !Ref FrontendTaskDefinition
+    Export:
+      Name: capstone-FrontendTaskDefinitionArn

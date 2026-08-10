@@ -1,0 +1,98 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Capstone - Route 53 Failover with Health Checks
+
+Resources:
+
+  # S3 Bucket for static failover/error page
+  FailoverBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub capstone-failover-${AWS::AccountId}
+      WebsiteConfiguration:
+        IndexDocument: index.html
+        ErrorDocument: error.html
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: false
+        BlockPublicPolicy: false
+        IgnorePublicAcls: false
+        RestrictPublicBuckets: false
+
+  # Bucket Policy - allow public read
+  FailoverBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FailoverBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: '*'
+            Action: s3:GetObject
+            Resource: !Sub arn:aws:s3:::capstone-failover-${AWS::AccountId}/*
+
+  # Route 53 Health Check targeting the ALB
+  ALBHealthCheck:
+    Type: AWS::Route53::HealthCheck
+    Properties:
+      HealthCheckConfig:
+        Type: HTTP
+        FullyQualifiedDomainName: !ImportValue capstone-ALBDNSName
+        Port: 80
+        ResourcePath: /
+        FailureThreshold: 3
+        RequestInterval: 30
+      HealthCheckTags:
+        - Key: Name
+          Value: capstone-alb-health-check
+
+  # Hosted Zone (placeholder domain for capstone)
+  CapstoneHostedZone:
+    Type: AWS::Route53::HostedZone
+    Properties:
+      Name: capstone-ecommerce.internal
+      HostedZoneConfig:
+        Comment: Capstone project hosted zone
+
+  # Primary DNS Record - points to ALB
+  PrimaryDNSRecord:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref CapstoneHostedZone
+      Name: www.capstone-ecommerce.internal
+      Type: CNAME
+      TTL: '60'
+      SetIdentifier: primary
+      Failover: PRIMARY
+      HealthCheckId: !Ref ALBHealthCheck
+      ResourceRecords:
+        - !ImportValue capstone-ALBDNSName
+
+  # Secondary DNS Record - points to S3 static error page
+  SecondaryDNSRecord:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref CapstoneHostedZone
+      Name: www.capstone-ecommerce.internal
+      Type: CNAME
+      TTL: '60'
+      SetIdentifier: secondary
+      Failover: SECONDARY
+      ResourceRecords:
+        - !Sub capstone-failover-${AWS::AccountId}.s3-website-${AWS::Region}.amazonaws.com
+
+Outputs:
+
+  HostedZoneId:
+    Value: !Ref CapstoneHostedZone
+    Export:
+      Name: capstone-HostedZoneId
+
+  FailoverBucketName:
+    Value: !Ref FailoverBucket
+    Export:
+      Name: capstone-FailoverBucketName
+
+  HealthCheckId:
+    Value: !Ref ALBHealthCheck
+    Export:
+      Name: capstone-HealthCheckId

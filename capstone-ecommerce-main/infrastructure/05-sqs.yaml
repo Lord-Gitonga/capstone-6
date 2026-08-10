@@ -1,0 +1,46 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Capstone - SQS Queues
+
+Resources:
+
+  # Dead Letter Queue — catches failed messages
+  OrdersDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: capstone-orders-dlq
+      MessageRetentionPeriod: 1209600  # 14 days
+      Tags:
+        - Key: Name
+          Value: capstone-orders-dlq
+
+  # Main Orders Queue
+  OrdersQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: capstone-orders-queue
+      VisibilityTimeout: 30
+      MessageRetentionPeriod: 86400  # 1 day
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt OrdersDLQ.Arn
+        maxReceiveCount: 3  # after 3 failed attempts, move to DLQ
+      Tags:
+        - Key: Name
+          Value: capstone-orders-queue
+
+# Outputs — so other stacks can import these values
+Outputs:
+
+  OrdersQueueUrl:
+    Value: !Ref OrdersQueue
+    Export:
+      Name: capstone-OrdersQueueUrl
+
+  OrdersQueueArn:
+    Value: !GetAtt OrdersQueue.Arn
+    Export:
+      Name: capstone-OrdersQueueArn
+
+  OrdersDLQUrl:
+    Value: !Ref OrdersDLQ
+    Export:
+      Name: capstone-OrdersDLQUrl

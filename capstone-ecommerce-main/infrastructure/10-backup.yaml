@@ -1,0 +1,66 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Capstone - AWS Backup Plan for RDS
+
+Resources:
+
+  # Backup Vault
+  CapstoneBackupVault:
+    Type: AWS::Backup::BackupVault
+    Properties:
+      BackupVaultName: capstone-backup-vault
+
+  # Backup Plan
+  CapstoneBackupPlan:
+    Type: AWS::Backup::BackupPlan
+    Properties:
+      BackupPlan:
+        BackupPlanName: capstone-backup-plan
+        BackupPlanRule:
+          - RuleName: capstone-daily-backup
+            TargetBackupVault: !Ref CapstoneBackupVault
+            ScheduleExpression: cron(0 5 ? * * *)
+            StartWindowMinutes: 60
+            CompletionWindowMinutes: 120
+            Lifecycle:
+              DeleteAfterDays: 7
+
+  # IAM Role for Backup
+  BackupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: capstone-backup-role
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: backup.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForBackup
+        - arn:aws:iam::aws:policy/service-role/AWSBackupServiceRolePolicyForRestores
+
+  # Backup Selection - targets RDS by tag
+  CapstoneBackupSelection:
+    Type: AWS::Backup::BackupSelection
+    Properties:
+      BackupPlanId: !Ref CapstoneBackupPlan
+      BackupSelection:
+        SelectionName: capstone-rds-selection
+        IamRoleArn: !GetAtt BackupRole.Arn
+        ListOfTags:
+          - ConditionType: STRINGEQUALS
+            ConditionKey: Backup
+            ConditionValue: true
+
+Outputs:
+
+  BackupVaultName:
+    Value: !Ref CapstoneBackupVault
+    Export:
+      Name: capstone-BackupVaultName
+
+  BackupPlanId:
+    Value: !Ref CapstoneBackupPlan
+    Export:
+      Name: capstone-BackupPlanId

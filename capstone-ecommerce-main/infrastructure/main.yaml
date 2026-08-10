@@ -1,0 +1,122 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Capstone - Master Stack
+
+Parameters:
+
+  DBPassword:
+    Type: String
+    NoEcho: true
+    Description: RDS MySQL root password
+    MinLength: 8
+
+Resources:
+
+  VPCStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub https://s3.amazonaws.com/capstone-ecommerce-template/01-vpc.yaml
+
+  SecurityGroupsStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn: VPCStack
+    Properties:
+      TemplateURL: !Sub https://s3.amazonaws.com/capstone-ecommerce-template/02-security-groups.yaml
+
+  RDSStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn: SecurityGroupsStack
+    Properties:
+      TemplateURL: !Sub https://s3.amazonaws.com/capstone-ecommerce-template/03-rds.yaml
+      Parameters:
+        DBPassword: !Ref DBPassword
+
+  ElastiCacheStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn: SecurityGroupsStack
+    Properties:
+      TemplateURL: !Sub https://s3.amazonaws.com/capstone-ecommerce-template/04-elasticache.yaml
+
+  SQSStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub https://s3.amazonaws.com/capstone-ecommerce-template/05-sqs.yaml
+
+  ECRStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: !Sub https://s3.amazonaws.com/capstone-ecommerce-template/06-ecr.yaml
+
+  ECSStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn:
+      - RDSStack
+      - ElastiCacheStack
+      - SQSStack
+      - ECRStack
+    Properties:
+      TemplateURL: !Sub https://s3.amazonaws.com/capstone-ecommerce-template/07-ecs.yaml
+      Parameters:
+        DBPassword: !Ref DBPassword
+
+  ALBStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn: SecurityGroupsStack
+    Properties:
+      TemplateURL: !Sub https://s3.amazonaws.com/capstone-ecommerce-template/08-alb.yaml
+
+  ECSServicesStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn:
+      - ECSStack
+      - ALBStack
+    Properties:
+      TemplateURL: !Sub https://s3.amazonaws.com/capstone-ecommerce-template/09-ecs-services.yaml
+
+  # 
+  # NEW: Backup Stack
+  # 
+  BackupStack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn: RDSStack
+    Properties:
+      TemplateURL: !Sub https://s3.amazonaws.com/capstone-ecommerce-template/10-backup.yaml
+
+  #
+  # NEW: Route 53 Failover Stack
+  #
+  Route53Stack:
+    Type: AWS::CloudFormation::Stack
+    DependsOn: ALBStack
+    Properties:
+      TemplateURL: !Sub https://s3.amazonaws.com/capstone-ecommerce-template/11-route53.yaml
+
+Outputs:
+
+  VPCId:
+    Value: !GetAtt VPCStack.Outputs.VPCId
+    Description: VPC ID
+
+  ALBDNSName:
+    Value: !GetAtt ALBStack.Outputs.ALBDNSName
+    Description: ALB DNS Name - Application Entry Point
+
+  BackendServiceName:
+    Value: !GetAtt ECSServicesStack.Outputs.BackendServiceName
+    Description: Backend ECS Service Name
+
+  FrontendServiceName:
+    Value: !GetAtt ECSServicesStack.Outputs.FrontendServiceName
+    Description: Frontend ECS Service Name
+
+  # NEW Outputs# 
+  BackupVaultName:
+    Value: !GetAtt BackupStack.Outputs.BackupVaultName
+    Description: AWS Backup Vault Name
+
+  HealthCheckId:
+    Value: !GetAtt Route53Stack.Outputs.HealthCheckId
+    Description: Route 53 Health Check ID
+
+  FailoverBucketName:
+    Value: !GetAtt Route53Stack.Outputs.FailoverBucketName
+    Description: S3 Failover Bucket Name

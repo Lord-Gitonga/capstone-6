@@ -1,0 +1,42 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Capstone - ElastiCache Redis
+
+Resources:
+
+  # Subnet Group — tells ElastiCache which subnets it can live in
+  CacheSubnetGroup:
+    Type: AWS::ElastiCache::SubnetGroup
+    Properties:
+      CacheSubnetGroupName: capstone-cache-subnet-group
+      Description: Capstone ElastiCache Subnet Group
+      SubnetIds:
+        - !ImportValue capstone-PrivateSubnet1
+        - !ImportValue capstone-PrivateSubnet2
+
+  # Redis Cluster
+  RedisCluster:
+    Type: AWS::ElastiCache::CacheCluster
+    Properties:
+      ClusterName: capstone-redis
+      Engine: redis
+      CacheNodeType: cache.t3.micro
+      NumCacheNodes: 1
+      CacheSubnetGroupName: !Ref CacheSubnetGroup
+      VpcSecurityGroupIds:
+        - !ImportValue capstone-CacheSecurityGroup
+      Tags:
+        - Key: Name
+          Value: capstone-redis
+
+# Outputs — so other stacks can import these values
+Outputs:
+
+  RedisEndpoint:
+    Value: !GetAtt RedisCluster.RedisEndpoint.Address
+    Export:
+      Name: capstone-RedisEndpoint
+
+  RedisPort:
+    Value: !GetAtt RedisCluster.RedisEndpoint.Port
+    Export:
+      Name: capstone-RedisPort

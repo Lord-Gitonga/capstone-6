@@ -1,0 +1,78 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Capstone - RDS MySQL Database
+
+Parameters:
+
+  DBPassword:
+    Type: String
+    NoEcho: true
+    Description: RDS MySQL root password
+    MinLength: 8
+
+  DBUsername:
+    Type: String
+    Default: admin
+    Description: RDS MySQL username
+
+  DBName:
+    Type: String
+    Default: capstonedb
+    Description: RDS MySQL database name
+
+Resources:
+
+  # Subnet Group — tells RDS which subnets it can live in
+  RDSSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Capstone RDS Subnet Group
+      SubnetIds:
+        - !ImportValue capstone-PrivateSubnet1
+        - !ImportValue capstone-PrivateSubnet2
+      Tags:
+        - Key: Name
+          Value: capstone-rds-subnet-group
+
+  # RDS MySQL Instance
+  RDSInstance:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceIdentifier: capstone-db
+      DBInstanceClass: db.t3.micro
+      Engine: mysql
+      EngineVersion: '8.0'
+      MasterUsername: !Ref DBUsername
+      MasterUserPassword: !Ref DBPassword
+      DBName: !Ref DBName
+      AllocatedStorage: '20'
+      StorageType: gp2
+      MultiAZ: true
+      PubliclyAccessible: false
+      VPCSecurityGroups:
+        - !ImportValue capstone-RDSSecurityGroup
+      DBSubnetGroupName: !Ref RDSSubnetGroup
+      BackupRetentionPeriod: 7
+      DeletionProtection: false
+      Tags:
+        - Key: Name
+          Value: capstone-rds
+        - Key: Backup
+          Value: "true"
+
+# Outputs — so other stacks can import these values
+Outputs:
+
+  RDSEndpoint:
+    Value: !GetAtt RDSInstance.Endpoint.Address
+    Export:
+      Name: capstone-RDSEndpoint
+
+  DBName:
+    Value: !Ref DBName
+    Export:
+      Name: capstone-DBName
+
+  DBUsername:
+    Value: !Ref DBUsername
+    Export:
+      Name: capstone-DBUsername

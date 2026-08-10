@@ -1,0 +1,119 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Capstone - ECS Services with ALB Integration
+
+Resources:
+
+  # ==========================================
+  # Backend Worker Service (NO Load Balancer)
+  # ==========================================
+  BackendService:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: capstone-backend-service
+      Cluster: !ImportValue capstone-ECSClusterName
+      TaskDefinition: !ImportValue capstone-BackendTaskDefinitionArn
+      DesiredCount: 2
+      LaunchType: FARGATE
+
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets:
+            - !ImportValue capstone-PublicSubnet1
+            - !ImportValue capstone-PublicSubnet2
+          SecurityGroups:
+            - !ImportValue capstone-ECSSecurityGroup
+          AssignPublicIp: ENABLED
+
+      Tags:
+        - Key: Name
+          Value: capstone-backend-service
+
+  # ==========================================
+  # Frontend Web Service (Behind ALB)
+  # ==========================================
+  FrontendService:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: capstone-frontend-service
+      Cluster: !ImportValue capstone-ECSClusterName
+      TaskDefinition: !ImportValue capstone-FrontendTaskDefinitionArn
+      DesiredCount: 2
+      LaunchType: FARGATE
+
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          Subnets:
+            - !ImportValue capstone-PublicSubnet1
+            - !ImportValue capstone-PublicSubnet2
+          SecurityGroups:
+            - !ImportValue capstone-ECSSecurityGroup
+          AssignPublicIp: ENABLED
+
+      LoadBalancers:
+        - ContainerName: frontend
+          ContainerPort: 5000
+          TargetGroupArn: !ImportValue capstone-FrontendTargetGroupArn
+
+      Tags:
+        - Key: Name
+          Value: capstone-frontend-service
+
+  # ==========================================
+  # Backend Auto Scaling
+  # ==========================================
+  BackendScalingTarget:
+    Type: AWS::ApplicationAutoScaling::ScalableTarget
+    DependsOn: BackendService
+    Properties:
+      MinCapacity: 2
+      MaxCapacity: 4
+      ResourceId: !Sub service/capstone-cluster/capstone-backend-service
+      ScalableDimension: ecs:service:DesiredCount
+      ServiceNamespace: ecs
+
+  BackendScalingPolicy:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Properties:
+      PolicyName: capstone-backend-cpu-scaling
+      PolicyType: TargetTrackingScaling
+      ScalingTargetId: !Ref BackendScalingTarget
+      TargetTrackingScalingPolicyConfiguration:
+        TargetValue: 70
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ECSServiceAverageCPUUtilization
+
+  # ==========================================
+  # Frontend Auto Scaling
+  # ==========================================
+  FrontendScalingTarget:
+    Type: AWS::ApplicationAutoScaling::ScalableTarget
+    DependsOn: FrontendService
+    Properties:
+      MinCapacity: 2
+      MaxCapacity: 4
+      ResourceId: !Sub service/capstone-cluster/capstone-frontend-service
+      ScalableDimension: ecs:service:DesiredCount
+      ServiceNamespace: ecs
+
+  FrontendScalingPolicy:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Properties:
+      PolicyName: capstone-frontend-cpu-scaling
+      PolicyType: TargetTrackingScaling
+      ScalingTargetId: !Ref FrontendScalingTarget
+      TargetTrackingScalingPolicyConfiguration:
+        TargetValue: 70
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ECSServiceAverageCPUUtilization
+
+Outputs:
+
+  BackendServiceName:
+    Value: !GetAtt BackendService.Name
+    Export:
+      Name: capstone-BackendECSServiceName
+
+  FrontendServiceName:
+    Value: !GetAtt FrontendService.Name
+    Export:
+      Name: capstone-FrontendECSServiceName
